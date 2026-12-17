@@ -1,3 +1,10 @@
 docling
 pypdf
 python-dotenv
+qdrant-client
+fastembed
+langgraph
+langchain-openai
+langfuse
+fastapi
+uvicorn
