@@ -1,0 +1,11 @@
+[
+  {"q": "What was Apple's total gross margin in 2025?", "type": "table", "source": "aapl_10k.pdf", "must_contain": ["195,201"], "answerable": true},
+  {"q": "What was Apple's gross margin in 2024?", "type": "table", "source": "aapl_10k.pdf", "must_contain": ["180,683"], "answerable": true},
+  {"q": "What was Apple's gross margin in 2023?", "type": "table", "source": "aapl_10k.pdf", "must_contain": ["169,148"], "answerable": true},
+  {"q": "How much did Apple spend on research and development?", "type": "text", "source": "aapl_10k.pdf", "must_contain": ["research and development"], "answerable": true},
+  {"q": "What were Apple's selling, general and administrative expenses?", "type": "text", "source": "aapl_10k.pdf", "must_contain": ["selling, general and administrative"], "answerable": true},
+  {"q": "What is Apple's effective tax rate or provision for income taxes?", "type": "text", "source": "aapl_10k.pdf", "must_contain": ["income taxes"], "answerable": true},
+  {"q": "What does the filing say about operating expenses?", "type": "text", "source": "aapl_10k.pdf", "must_contain": ["operating expenses"], "answerable": true},
+  {"q": "What does the filing say about services gross margin percentage?", "type": "text", "source": "aapl_10k.pdf", "must_contain": ["services"], "answerable": true},
+  {"q": "How many iPhone units did Apple ship in FY2025?", "type": "unanswerable", "source": "aapl_10k.pdf", "must_contain": [], "answerable": false}
+]

@@ -68,15 +68,20 @@ def parse_filing(pdf_path: Path, source_name: str, page_offset: int, start_id: i
     return chunks
 
 
+SLICES = {
+    "aapl_10k.pdf": (20, 30),  # (0-indexed start page, num pages) - adjust to match md&a + item 8
+    "nvda_10k.pdf": (35, 30),
+}
+
 if __name__ == "__main__":
-    start_idx = 25
     pdfs = [p for p in sorted(DATA_DIR.glob("*.pdf")) if not p.stem.endswith("_slice")]
     if not pdfs:
         raise FileNotFoundError("drop at least one .pdf into data/ first")
 
     all_chunks = []
     for pdf in pdfs:
-        sliced = slice_pdf(pdf, start_page=start_idx, num_pages=15)
+        start_idx, num_pages = SLICES.get(pdf.name, (25, 20))
+        sliced = slice_pdf(pdf, start_page=start_idx, num_pages=num_pages)
         chunks = parse_filing(sliced, source_name=pdf.name, page_offset=start_idx, start_id=len(all_chunks))
         all_chunks.extend(chunks)
 

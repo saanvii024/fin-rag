@@ -1,3 +1,4 @@
+import os
 import json
 from pathlib import Path
 from qdrant_client import QdrantClient, models
@@ -9,8 +10,8 @@ CHUNKS_PATH = Path("data/chunks.json")
 
 
 class HybridRetriever:
-    def __init__(self, url: str = "http://localhost:6333"):
-        self.client = QdrantClient(url=url)
+    def __init__(self, url: str | None = None):
+        self.client = QdrantClient(url=url or os.getenv("QDRANT_URL", "http://localhost:6333"))
         self.dense = TextEmbedding("BAAI/bge-small-en-v1.5")
         self.sparse = SparseTextEmbedding("Qdrant/bm25")
         self.reranker = TextCrossEncoder("Xenova/ms-marco-MiniLM-L-6-v2")
