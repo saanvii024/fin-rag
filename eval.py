@@ -4,24 +4,8 @@ import os
 import time
 from collections import defaultdict
 from pathlib import Path
-from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
-from langfuse import get_client
-from langfuse.langchain import CallbackHandler
-from retriever import HybridRetriever
-from agent import graph
-
-load_dotenv(override=True)
 
 EVAL_PATH = Path("data/eval_set.json")
-
-# separate model family from agent.py's openai/gpt-oss-120b to reduce self-judge bias
-judge_llm = ChatOpenAI(
-    model=os.getenv("JUDGE_MODEL", "qwen/qwen3.8-27b"),
-    api_key=os.getenv("GROQ_API_KEY"),
-    base_url="https://api.groq.com/openai/v1",
-    temperature=0,
-)
 
 
 def is_hit(hit: dict, item: dict) -> bool:
@@ -34,7 +18,7 @@ def is_hit(hit: dict, item: dict) -> bool:
     return all(t.lower() in text for t in terms)
 
 
-def eval_retrieval(retriever: HybridRetriever, items: list[dict], mode: str, top_k: int = 5) -> tuple[dict, dict]:
+def eval_retrieval(retriever, items: list[dict], mode: str, top_k: int = 5) -> tuple[dict, dict]:
     recalls, mrrs, ndcgs = [], [], []
     by_type = defaultdict(lambda: {"r": [], "m": [], "n": []})
 
@@ -81,8 +65,7 @@ def call_with_retry(fn, retries: int = 2):
             raise
 
 
-def judge_answer(question: str, chunks: list[dict], answer: str, answerable: bool) -> dict:
-    # trim per chunk to stay inside groq's 8k tpm free-tier window
+def judge_answer(judge_llm, question: str, chunks: list[dict], answer: str) -> dict:
     context = "\n\n".join(c["content"][:1200] for c in chunks)
     prompt = (
         "You are a strict financial RAG auditor. Evaluate the answer against the context.\n"
@@ -104,21 +87,41 @@ def judge_answer(question: str, chunks: list[dict], answer: str, answerable: boo
 
 
 def eval_end_to_end(answerable: list[dict], unanswerable: list[dict], n_ans: int = 8, n_unans: int = 6):
-    # stratified sample keeps groq free-tier usage well below 100 rpd
+    from dotenv import load_dotenv
+    from langchain_openai import ChatOpenAI
+    from langfuse import get_client
+    from langfuse.langchain import CallbackHandler
+    from agent import graph
+
+    load_dotenv(override=True)
+    judge_llm = ChatOpenAI(
+        model=os.getenv("JUDGE_MODEL", "qwen/qwen3.8-27b"),
+        api_key=os.getenv("GROQ_API_KEY"),
+        base_url="https://api.groq.com/openai/v1",
+        temperature=0,
+    )
+
     sample = answerable[:n_ans] + unanswerable[:n_unans]
     use_lf = bool(os.getenv("LANGFUSE_PUBLIC_KEY") and os.getenv("LANGFUSE_SECRET_KEY"))
     langfuse = get_client() if use_lf else None
 
-    faith_scores, refusal_hits, unans_total = [], 0, 0
+    faith_scores = []
+    ans_refused, ans_total = 0, 0
+    refusal_hits, unans_total = 0, 0
+
     for idx, item in enumerate(sample, 1):
         handler = CallbackHandler() if use_lf else None
         config = {"callbacks": [handler]} if handler else {}
         out = call_with_retry(lambda: graph.invoke({"question": item["q"]}, config=config))
-        verdict = judge_answer(item["q"], out["chunks"], out["answer"], item["answerable"])
+        verdict = judge_answer(judge_llm, item["q"], out["chunks"], out["answer"])
 
         faith_scores.append(verdict["faithfulness"])
         tag = "ANS" if item["answerable"] else "UNANS"
-        if not item["answerable"]:
+        if item["answerable"]:
+            ans_total += 1
+            if verdict["refused"]:
+                ans_refused += 1
+        else:
             unans_total += 1
             if verdict["refused"]:
                 refusal_hits += 1
@@ -135,16 +138,20 @@ def eval_end_to_end(answerable: list[dict], unanswerable: list[dict], n_ans: int
             )
 
         if idx < len(sample):
-            time.sleep(20)  # paces requests inside 10 rpm / 8k tpm free tier
+            time.sleep(20)
 
     if langfuse:
         langfuse.flush()
     print(f"\nAvg faithfulness (n={len(sample)}, judge=qwen3.8-27b): {sum(faith_scores) / len(faith_scores):.3f}")
+    if ans_total:
+        print(f"False refusal rate on answerable: {ans_refused}/{ans_total} ({ans_refused / ans_total:.1%})")
     if unans_total:
         print(f"Refusal accuracy on unanswerable: {refusal_hits}/{unans_total} ({refusal_hits / unans_total:.1%})")
 
 
 if __name__ == "__main__":
+    from retriever import HybridRetriever
+
     dataset = json.loads(EVAL_PATH.read_text())
     answerable = [d for d in dataset if d.get("answerable", True)]
     unanswerable = [d for d in dataset if not d.get("answerable", True)]
